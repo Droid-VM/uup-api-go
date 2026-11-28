@@ -176,7 +176,7 @@ func versions(paths ...string) (string, error) {
 }
 func (s *Server) versions(path, id string, q url.Values) (string, error) {
 	root := s.db.dir
-	if path == "/listid.php" || path == "/fetchupd.php" && strings.HasPrefix(q.Get("build"), "latest") {
+	if path == "/listid" || path == "/fetchupd" && strings.HasPrefix(q.Get("build"), "latest") {
 		return versions(filepath.Join(root, "fileinfo/full"), filepath.Join(root, "fileinfo/metadata"))
 	}
 	if id == "" {
@@ -192,8 +192,8 @@ func canonical(path string, in url.Values) (url.Values, error) {
 	q := url.Values{}
 	add := func(k, value string) { q.Set(k, value) }
 	switch path {
-	case "/", "/index.php":
-	case "/listid.php":
+	case "/":
+	case "/listid":
 		if v := in.Get("search"); v != "" {
 			if len(v) > 1024 {
 				return nil, bad("SEARCH_NO_RESULTS")
@@ -203,20 +203,20 @@ func canonical(path string, in url.Values) (url.Values, error) {
 		if in.Get("sortByDate") == "1" {
 			add("sortByDate", "1")
 		}
-	case "/listlangs.php", "/listeditions.php", "/get.php":
+	case "/listlangs", "/listeditions", "/get":
 		id := strings.ToLower(in.Get("id"))
 		if id != "" && !validID(id) {
 			return nil, bad("INCORRECT_ID")
 		}
-		if path == "/get.php" && id == "" {
+		if path == "/get" && id == "" {
 			return nil, bad("UNSPECIFIED_UPDATE")
 		}
 		if id != "" {
 			add("id", id)
 		}
-		if path != "/listlangs.php" {
+		if path != "/listlangs" {
 			lang := strings.ToLower(in.Get("lang"))
-			if path == "/listeditions.php" && !in.Has("lang") {
+			if path == "/listeditions" && !in.Has("lang") {
 				lang = "en-us"
 			}
 			if len(lang) > 48 {
@@ -224,7 +224,7 @@ func canonical(path string, in url.Values) (url.Values, error) {
 			}
 			add("lang", lang)
 		}
-		if path == "/get.php" {
+		if path == "/get" {
 			mode := param(in, "noLinks", "0")
 			if mode != "0" && mode != "1" {
 				return nil, bad("INVALID_NOLINKS")
@@ -246,7 +246,7 @@ func canonical(path string, in url.Values) (url.Values, error) {
 				q.Add("edition", v)
 			}
 		}
-	case "/fetchupd.php":
+	case "/fetchupd":
 		p, e := ParseProfile(in, "26100.1")
 		if e != nil {
 			return nil, e
@@ -307,7 +307,7 @@ func (s *Server) answer(r *http.Request, q url.Values, public bool) (reply, erro
 			ctx = context.WithValue(ctx, ticketSnapshot{}, t)
 			scope = fmt.Sprintf("%x", sha256.Sum256([]byte(t)))
 		}
-		if path == "/get.php" && s.wu.LocationsDir != "" {
+		if path == "/get" && s.wu.LocationsDir != "" {
 			v, e := versions(filepath.Join(s.wu.LocationsDir, id+".xml"))
 			if e != nil {
 				return reply{}, e
@@ -317,11 +317,11 @@ func (s *Server) answer(r *http.Request, q url.Values, public bool) (reply, erro
 	}
 	key := path + "?" + q.Encode() + "\x00" + ver + "\x00" + scope
 	slots := s.workers
-	if path == "/fetchupd.php" {
+	if path == "/fetchupd" {
 		slots = s.online
 	}
 	v, e := s.cache.get(ctx, key, slots, func(work context.Context) (value, error) {
-		if path != "/" && path != "/index.php" {
+		if path != "/" {
 			if e := s.db.refresh(); e != nil {
 				return value{}, e
 			}
@@ -333,7 +333,7 @@ func (s *Server) answer(r *http.Request, q url.Values, public bool) (reply, erro
 		}
 		if public {
 			until = deadline(s.cfg.MetadataTTL)
-		} else if path == "/fetchupd.php" {
+		} else if path == "/fetchupd" {
 			until = deadline(s.cfg.ScanTTL)
 		}
 		out, e := encodeReply(data, public, until)
@@ -341,7 +341,7 @@ func (s *Server) answer(r *http.Request, q url.Values, public bool) (reply, erro
 			return value{}, e
 		}
 		ans := value{data: out, size: int64(cap(out.body)), until: until}
-		if path == "/fetchupd.php" {
+		if path == "/fetchupd" {
 			// Only the request which performed the import reports newly written records.
 			for _, row := range data["updateArray"].([]object) {
 				row["fileWrite"] = "NO_SAVE"
@@ -384,6 +384,44 @@ func sendError(w http.ResponseWriter, e error) {
 	w.WriteHeader(a.Status)
 	_ = json.NewEncoder(w).Encode(object{"response": object{"error": a.Code}, "jsonApiVersion": jsonVersion})
 }
+
+// Resolve aliases before authorization, caching and dispatch. Never clean or
+// redirect arbitrary paths: only the explicitly listed endpoints are valid.
+func (s *Server) routePath(r *http.Request) string {
+	if r.URL.RawPath != "" {
+		return ""
+	}
+	p := r.URL.Path
+	if prefix := s.cfg.APIPrefix; prefix != "/" {
+		switch {
+		case p == prefix:
+			p = "/"
+		case strings.HasPrefix(p, prefix+"/"):
+			p = p[len(prefix):]
+		case s.cfg.ProxyRouteRoot != "" && s.trusted(peerIP(r.RemoteAddr)):
+			root := s.cfg.ProxyRouteRoot
+			if p != "/" {
+				suffix, ok := strings.CutPrefix(p, root)
+				if !ok {
+					return ""
+				}
+				p = "/" + suffix
+			}
+		default:
+			return ""
+		}
+	}
+	if p == "/" {
+		return "/"
+	}
+	switch name := strings.TrimSuffix(p, ".php"); name {
+	case "/index":
+		return "/"
+	case "/get", "/listid", "/listlangs", "/listeditions", "/fetchupd":
+		return name
+	}
+	return ""
+}
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json; charset=utf-8")
@@ -404,21 +442,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sendError(w, busy())
 		return
 	}
-	path := r.URL.Path
-	if r.URL.RawPath != "" {
+	path := s.routePath(r)
+	if path == "" {
 		sendError(w, &apiError{404, "NOT_FOUND"})
 		return
-	}
-	if prefix := s.cfg.APIPrefix; prefix != "/" {
-		switch {
-		case path == prefix:
-			path = "/"
-		case strings.HasPrefix(path, prefix+"/"):
-			path = path[len(prefix):]
-		default:
-			sendError(w, &apiError{404, "NOT_FOUND"})
-			return
-		}
 	}
 	preflight := r.Method == "OPTIONS" && r.Header.Get("Access-Control-Request-Method") == "GET"
 	if r.Method != "GET" && !preflight {
@@ -440,8 +467,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sendError(w, e)
 		return
 	}
-	public := path != "/fetchupd.php" && (path != "/get.php" || q.Get("noLinks") == "1")
-	privileged := !public && ((path == "/fetchupd.php" && !s.cfg.PublicScan) || (s.wu != nil && (s.wu.ticketFile != "" || s.wu.LocationsDir != "") && !s.cfg.PublishAuthorizedLinks))
+	public := path != "/fetchupd" && (path != "/get" || q.Get("noLinks") == "1")
+	privileged := !public && ((path == "/fetchupd" && !s.cfg.PublicScan) || (s.wu != nil && (s.wu.ticketFile != "" || s.wu.LocationsDir != "") && !s.cfg.PublishAuthorizedLinks))
 	origin := r.Header.Get("Origin")
 	if public {
 		h.Set("Access-Control-Allow-Origin", "*")

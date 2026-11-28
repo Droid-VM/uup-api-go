@@ -79,13 +79,16 @@ func (s *Server) trusted(ip netip.Addr) bool {
 	}
 	return false
 }
-func (s *Server) clientIP(r *http.Request) netip.Addr {
-	host, _, e := net.SplitHostPort(r.RemoteAddr)
+func peerIP(addr string) netip.Addr {
+	host, _, e := net.SplitHostPort(addr)
 	if e != nil {
-		host = r.RemoteAddr
+		host = addr
 	}
 	peer, _ := netip.ParseAddr(host)
-	peer = peer.Unmap()
+	return peer.Unmap()
+}
+func (s *Server) clientIP(r *http.Request) netip.Addr {
+	peer := peerIP(r.RemoteAddr)
 	ip := peer
 	if s.trusted(peer) {
 		h := strings.Join(r.Header.Values("X-Forwarded-For"), ",")

@@ -165,16 +165,16 @@ func (s *Server) route(r *http.Request, q url.Values, metaVersion, scope string,
 	id := strings.ToLower(q.Get("id"))
 	lang := strings.ToLower(q.Get("lang"))
 	switch r.URL.Path {
-	case "/", "/index.php":
+	case "/":
 		return object{}, nil
-	case "/listid.php":
+	case "/listid":
 		bs, e := s.cachedBuilds(r.Context(), q.Get("sortByDate") == "1", metaVersion)
 		if e != nil {
 			return nil, e
 		}
 		builds, e := searchBuilds(bs, q.Get("search"))
 		return object{"builds": builds}, e
-	case "/listlangs.php", "/listeditions.php":
+	case "/listlangs", "/listeditions":
 		p := Packs{}
 		var info any = false
 		if id != "" {
@@ -192,7 +192,7 @@ func (s *Server) route(r *http.Request, q url.Values, metaVersion, scope string,
 				return nil, e
 			}
 		}
-		if r.URL.Path == "/listlangs.php" {
+		if r.URL.Path == "/listlangs" {
 			list, fancy := groupNames(p, "")
 			return object{"langList": list, "langFancyNames": fancy, "appxPresent": appx(p), "updateInfo": info}, nil
 		}
@@ -204,7 +204,7 @@ func (s *Server) route(r *http.Request, q url.Values, metaVersion, scope string,
 		}
 		list, fancy := groupNames(p, lang)
 		return object{"editionList": list, "editionFancyNames": fancy}, nil
-	case "/get.php":
+	case "/get":
 		mode := param(q, "noLinks", "0")
 		if mode != "0" && mode != "1" {
 			return nil, bad("INVALID_NOLINKS")
@@ -276,7 +276,7 @@ func (s *Server) route(r *http.Request, q url.Values, metaVersion, scope string,
 			result[n] = v
 		}
 		return object{"updateName": u.Title, "arch": u.Arch, "build": u.Build, "sku": u.SKU, "hasUpdates": hasUpdates, "appxPresent": appx(p), "files": result}, nil
-	case "/fetchupd.php":
+	case "/fetchupd":
 		latest := ""
 		if strings.HasPrefix(param(q, "build", "latest"), "latest") {
 			bs, e := s.cachedBuilds(r.Context(), false, metaVersion)
