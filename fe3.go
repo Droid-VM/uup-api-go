@@ -57,7 +57,7 @@ func NewClient(ticketFile string) (*Client, error) {
 	}
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
-	c := &Client{http: &http.Client{Transport: t, Timeout: 75 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, ticketFile: ticketFile}
+	c := &Client{http: &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, ticketFile: ticketFile}
 	// Some systemd-resolved installations configure NSS but do not install
 	// /etc/resolv.conf. netgo otherwise tries localhost:53 on those hosts.
 	if runtime.GOOS == "linux" && firstNameserver("/etc/resolv.conf") == "" {
@@ -197,6 +197,13 @@ func soapResult(raw []byte, method string) (string, error) {
 	return "", upstream("XML_PARSE_ERROR")
 }
 func (c *Client) call(ctx context.Context, method, body string) (string, error) {
+	// Server cache fills already carry the configured end-to-end deadline.
+	// Keep a per-call fallback for clients using an unbounded context directly.
+	if _, bounded := ctx.Deadline(); !bounded {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 75*time.Second)
+		defer cancel()
+	}
 	dest := endpoint
 	if method == "GetExtendedUpdateInfo2" {
 		dest += "/secured"
@@ -258,7 +265,16 @@ func (c *Client) call(ctx context.Context, method, body string) (string, error) 
 	}
 	raw, e := limited(reply)
 	if e != nil {
-		return "", upstream("WU_RESPONSE_SIZE")
+		switch {
+		case errors.Is(e, errMetadataSize):
+			return "", upstream("WU_RESPONSE_SIZE")
+		case errors.Is(e, context.DeadlineExceeded):
+			return "", upstream("WU_REQUEST_TIMED_OUT")
+		case errors.Is(e, context.Canceled):
+			return "", context.Canceled
+		default:
+			return "", upstream("WU_RESPONSE_READ_FAILED")
+		}
 	}
 	if left, ok := ctx.Value(scanBudget{}).(*int); ok {
 		*left -= len(raw)

@@ -46,10 +46,13 @@ func sortedKeys[V any](m map[string]V) []string {
 	sort.Strings(keys)
 	return keys
 }
+
+var errMetadataSize = errors.New("metadata exceeds size limit")
+
 func limited(r io.Reader) ([]byte, error) {
 	b, e := io.ReadAll(io.LimitReader(r, maxMetadata+1))
 	if len(b) > maxMetadata {
-		return nil, errors.New("metadata exceeds size limit")
+		return nil, errMetadataSize
 	}
 	return b, e
 }
