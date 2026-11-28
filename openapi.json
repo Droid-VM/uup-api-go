@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "UUP Catalog API",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Update IDs and revision numbers identify catalog resources. Public GETs support ETag. POST commands are never cached by HTTP intermediaries. Limits and link expiry are enforced per service instance."
   },
   "servers": [{"url": "./", "description": "Relative to the path serving this document."}],
@@ -356,7 +356,10 @@
             "pattern": "^[a-f0-9]{40}$",
             "description": "Microsoft file identity within the revision. Verify file integrity with sha256, not this identifier."
           },
-          "url": {"type": "string", "format": "uri", "pattern": "^https://"},
+          "url": {
+            "type": "string", "format": "uri", "pattern": "^https?://",
+            "description": "Exact Microsoft delivery URL. HTTP does not provide confidentiality. A client permitting HTTP must explicitly authorize it and verify the locked sizeBytes and SHA-256 before use."
+          },
           "expiresAt": {"anyOf": [{"type": "string", "format": "date-time"}, {"type": "null"}]}
         },
         "required": ["fileId", "url", "expiresAt"],

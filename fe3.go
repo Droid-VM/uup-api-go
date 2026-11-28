@@ -415,15 +415,15 @@ var fileUUID = regexp.MustCompile(`(?i)/files/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{
 
 func safeLocation(raw string) (location, error) {
 	u, e := url.Parse(raw)
-	if e != nil || len(raw) > 16384 || u.User != nil || u.Port() != "" || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
+	if e != nil || len(raw) > 16384 || u.User != nil || u.Host == "" || u.Host != u.Hostname() || !strings.HasPrefix(raw, u.Scheme+"://") || strings.ContainsAny(raw, " \t\r\n\\#") || (u.Scheme != "https" && u.Scheme != "http") {
 		return location{}, upstream("UNEXPECTED_DELIVERY_URL")
 	}
 	h := strings.ToLower(u.Hostname())
 	if !(strings.HasSuffix(h, ".delivery.mp.microsoft.com") || h == "download.windowsupdate.com" || strings.HasSuffix(h, ".download.windowsupdate.com") || h == "download.microsoft.com") {
 		return location{}, upstream("UNEXPECTED_DELIVERY_HOST")
 	}
-	u.Scheme = "https"
-	l := location{URL: u.String()}
+	// FileUrl is a signed publisher URL. Its scheme is part of the transport contract.
+	l := location{URL: raw}
 	if m := fileUUID.FindStringSubmatch(u.Path); m != nil {
 		l.UUID = m[1]
 	}
@@ -436,6 +436,19 @@ func safeLocation(raw string) (location, error) {
 	}
 	return l, nil
 }
+
+// Prefer a usable publisher-issued HTTPS alternative, never manufacture one.
+func preferLocation(candidate, current location, now int64) bool {
+	live := func(l location) bool { return l.Expire == 0 || l.Expire > now }
+	if live(candidate) != live(current) {
+		return live(candidate)
+	}
+	secure := func(l location) bool { return strings.HasPrefix(l.URL, "https://") }
+	if secure(candidate) != secure(current) {
+		return secure(candidate)
+	}
+	return candidate.Expire > current.Expire
+}
 func locations(result string) (map[string]location, error) {
 	var r struct {
 		Files []struct{ FileDigest, Url string } `xml:"FileLocations>FileLocation"`
@@ -444,6 +457,7 @@ func locations(result string) (map[string]location, error) {
 		return nil, upstream("XML_PARSE_ERROR")
 	}
 	out := map[string]location{}
+	now := time.Now().Unix()
 	for _, f := range r.Files {
 		d, e := base64.StdEncoding.DecodeString(f.FileDigest)
 		if e != nil || len(d) != 20 {
@@ -453,7 +467,11 @@ func locations(result string) (map[string]location, error) {
 		if e != nil {
 			return nil, e
 		}
-		out[hex.EncodeToString(d)] = l
+		key := hex.EncodeToString(d)
+		old, exists := out[key]
+		if !exists || preferLocation(l, old, now) {
+			out[key] = l
+		}
 	}
 	if len(out) == 0 {
 		return nil, upstream("EMPTY_FILELIST")
