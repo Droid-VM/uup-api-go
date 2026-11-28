@@ -201,7 +201,11 @@ func (c *Client) call(ctx context.Context, method, body string) (string, error) 
 	if method == "GetExtendedUpdateInfo2" {
 		dest += "/secured"
 	}
-	ticket, e := c.ticket()
+	ticket, ok := ctx.Value(ticketSnapshot{}).(string)
+	var e error
+	if !ok {
+		ticket, e = c.ticket()
+	}
 	if e != nil {
 		return "", upstream("WU_TICKET_FILE_ERROR")
 	}
@@ -248,13 +252,23 @@ func (c *Client) call(ctx context.Context, method, body string) (string, error) 
 		return "", upstream("WU_REQUEST_FAILED")
 	}
 	defer res.Body.Close()
-	raw, e := limited(res.Body)
+	var reply io.Reader = res.Body
+	if res.StatusCode != http.StatusOK {
+		reply = io.LimitReader(res.Body, 64<<10)
+	}
+	raw, e := limited(reply)
 	if e != nil {
 		return "", upstream("WU_RESPONSE_SIZE")
 	}
+	if left, ok := ctx.Value(scanBudget{}).(*int); ok {
+		*left -= len(raw)
+		if *left < 0 {
+			return "", upstream("SYNC_SIZE_LIMIT")
+		}
+	}
 	if res.StatusCode != 200 {
-		if res.StatusCode == 429 {
-			return "", &apiError{429, "WU_RATE_LIMITED"}
+		if res.StatusCode == 429 || res.StatusCode == 503 {
+			return "", ratePause(res.Header.Get("Retry-After"))
 		}
 		if res.StatusCode == 401 || res.StatusCode == 403 || bytes.Contains(raw, []byte(":InvalidSecurity</")) {
 			return "", upstream("WU_AUTH_REQUIRED")
@@ -301,7 +315,17 @@ func installedCategories() string {
 	return ids.String()
 }
 
+type scanBudget struct{}
+
+func withScanBudget(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(scanBudget{}).(*int); ok {
+		return ctx
+	}
+	remaining := 2 * maxMetadata
+	return context.WithValue(ctx, scanBudget{}, &remaining)
+}
 func (c *Client) Scan(ctx context.Context, p Profile) (map[string]*Update, error) {
+	ctx = withScanBudget(ctx)
 	now := time.Now().UTC().Format(time.RFC3339)
 	s, e := c.call(ctx, "GetCookie", "<oldCookie>"+tag("Expiration", now)+"</oldCookie>"+tag("lastChange", now)+tag("currentTime", now)+tag("protocolVersion", "2.0"))
 	if e != nil {

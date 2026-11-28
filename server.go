@@ -1,16 +1,13 @@
 package uup
 
 import (
-	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -125,114 +122,6 @@ func ParseProfile(q url.Values, latest string) (Profile, error) {
 	return p, nil
 }
 
-type access struct {
-	at       time.Time
-	resource string
-}
-type Server struct {
-	db    *Store
-	wu    *Client
-	mu    sync.Mutex
-	last  map[string]access
-	slots chan struct{}
-	cors  string
-}
-
-func NewServer(db *Store, client *Client, allowOrigin string) *Server {
-	return &Server{db: db, wu: client, last: map[string]access{}, slots: make(chan struct{}, 4), cors: allowOrigin}
-}
-func (s *Server) reserve(r *http.Request) (func(), error) {
-	if s.wu == nil {
-		return nil, &apiError{503, "WU_NOT_CONFIGURED"}
-	}
-	ip, _, e := net.SplitHostPort(r.RemoteAddr)
-	if e != nil {
-		ip = r.RemoteAddr
-	}
-	key := r.URL.Path + "?" + r.URL.Query().Encode()
-	now := time.Now()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if a, ok := s.last[ip]; ok {
-		window := 10 * time.Second
-		if key == a.resource {
-			window = time.Second
-		}
-		if now.Sub(a.at) < window {
-			return nil, &apiError{429, "USER_RATE_LIMITED"}
-		}
-	}
-	if len(s.last) >= 4096 {
-		for k, v := range s.last {
-			if now.Sub(v.at) > 10*time.Second {
-				delete(s.last, k)
-			}
-		}
-		if len(s.last) >= 4096 {
-			return nil, &apiError{429, "USER_RATE_LIMITED"}
-		}
-	}
-	select {
-	case s.slots <- struct{}{}:
-		s.last[ip] = access{now, key}
-		return func() { <-s.slots }, nil
-	default:
-		return nil, &apiError{429, "USER_RATE_LIMITED"}
-	}
-}
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	status := 200
-	var data object
-	var err error
-	switch {
-	case r.Method != "GET":
-		w.Header().Set("Allow", "GET")
-		err = &apiError{405, "METHOD_NOT_ALLOWED"}
-	case len(r.URL.RawQuery) > 8192:
-		err = bad("INVALID_QUERY")
-	default:
-		q, e := url.ParseQuery(r.URL.RawQuery)
-		if e != nil {
-			err = bad("INVALID_QUERY")
-			break
-		}
-		online := r.URL.Path == "/fetchupd.php" || r.URL.Path == "/get.php" && q.Get("noLinks") != "1"
-		origin := r.Header.Get("Origin")
-		if origin != "" && (origin == s.cors || s.cors == "*") {
-			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Vary", "Origin")
-		} else if !online {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-		} else if origin != "" && origin != "http://"+r.Host && origin != "https://"+r.Host {
-			err = &apiError{403, "ORIGIN_NOT_ALLOWED"}
-			break
-		}
-		data, err = s.route(r, q)
-	}
-	if err != nil {
-		var a *apiError
-		if errors.As(err, &a) {
-			status = a.Status
-			data = object{"error": a.Code}
-		} else {
-			status = 500
-			data = object{"error": "INTERNAL_ERROR"}
-		}
-		if status == 429 {
-			w.Header().Set("Retry-After", "10")
-		}
-	}
-	if data == nil {
-		data = object{}
-	}
-	if err == nil {
-		data["apiVersion"] = apiVersion
-	}
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(object{"response": data, "jsonApiVersion": jsonVersion})
-}
 func searchBuilds(all []Build, search string) (any, error) {
 	if search == "" || len(all) == 0 {
 		return all, nil
@@ -272,19 +161,18 @@ func searchBuilds(all []Build, search string) (any, error) {
 	}
 	return obj, nil
 }
-func (s *Server) route(r *http.Request, q url.Values) (object, error) {
-	if r.URL.Path != "/" && r.URL.Path != "/index.php" {
-		if err := s.db.refresh(); err != nil {
-			return nil, err
-		}
-	}
+func (s *Server) route(r *http.Request, q url.Values, metaVersion, scope string, until *time.Time) (object, error) {
 	id := strings.ToLower(q.Get("id"))
 	lang := strings.ToLower(q.Get("lang"))
 	switch r.URL.Path {
 	case "/", "/index.php":
 		return object{}, nil
 	case "/listid.php":
-		builds, e := searchBuilds(s.db.Builds(q.Get("sortByDate") == "1"), q.Get("search"))
+		bs, e := s.cachedBuilds(r.Context(), q.Get("sortByDate") == "1", metaVersion)
+		if e != nil {
+			return nil, e
+		}
+		builds, e := searchBuilds(bs, q.Get("search"))
 		return object{"builds": builds}, e
 	case "/listlangs.php", "/listeditions.php":
 		p := Packs{}
@@ -293,12 +181,13 @@ func (s *Server) route(r *http.Request, q url.Values) (object, error) {
 			if !validID(id) {
 				return nil, bad("INCORRECT_ID")
 			}
-			u, e := s.db.Get(id)
-			if e != nil {
-				return nil, e
+			summary, ok := s.db.summary(id)
+			if !ok {
+				return nil, bad("UPDATE_INFORMATION_NOT_EXISTS")
 			}
-			info = u.Info
-			p, e = s.db.Packs(id)
+			info = summary
+			var e error
+			p, e = s.cachedPacks(r.Context(), id, metaVersion)
 			if e != nil {
 				return nil, e
 			}
@@ -320,11 +209,11 @@ func (s *Server) route(r *http.Request, q url.Values) (object, error) {
 		if mode != "0" && mode != "1" {
 			return nil, bad("INVALID_NOLINKS")
 		}
-		u, e := s.db.Get(id)
-		if e != nil {
-			return nil, e
+		summary, ok := s.db.summary(id)
+		if !ok {
+			return nil, bad("UPDATE_INFORMATION_NOT_EXISTS")
 		}
-		p, e := s.db.Packs(id)
+		p, e := s.cachedPacks(r.Context(), id, metaVersion)
 		if e != nil {
 			return nil, e
 		}
@@ -334,21 +223,38 @@ func (s *Server) route(r *http.Request, q url.Values) (object, error) {
 				eds = append(eds, strings.ToUpper(v))
 			}
 		}
-		files, hasUpdates, e := selectFiles(u, p, lang, eds)
-		if e != nil {
-			return nil, e
+		if lang == "" && len(eds) > 0 {
+			return nil, bad("UNSUPPORTED_COMBINATION")
+		}
+		if lang != "" {
+			groups, ok := p[lang]
+			if !ok {
+				return nil, bad("UNSUPPORTED_LANG")
+			}
+			if !(len(eds) == 1 && (eds[0] == "WUBFILE" || eds[0] == "UPDATEONLY")) {
+				for _, ed := range eds {
+					if _, ok := groups[ed]; !ok {
+						return nil, bad("UNSUPPORTED_COMBINATION")
+					}
+				}
+			}
 		}
 		var loc map[string]location
 		if mode == "0" {
-			release, e := s.reserve(r)
+			batch, e := s.cachedLocations(r, id, summary, scope, metaVersion)
 			if e != nil {
 				return nil, e
 			}
-			defer release()
-			loc, e = s.wu.Resolve(r.Context(), id, u.Info)
-			if e != nil {
-				return nil, e
-			}
+			loc = batch.items
+			*until = batch.until
+		}
+		u, e := s.cachedUpdate(r.Context(), id, metaVersion)
+		if e != nil {
+			return nil, e
+		}
+		files, hasUpdates, e := selectFiles(u, p, lang, eds)
+		if e != nil {
+			return nil, e
 		}
 		result := map[string]object{}
 		for n, f := range files {
@@ -372,8 +278,12 @@ func (s *Server) route(r *http.Request, q url.Values) (object, error) {
 		return object{"updateName": u.Title, "arch": u.Arch, "build": u.Build, "sku": u.SKU, "hasUpdates": hasUpdates, "appxPresent": appx(p), "files": result}, nil
 	case "/fetchupd.php":
 		latest := ""
-		if param(q, "build", "latest") == "latest" {
-			if bs := s.db.Builds(false); len(bs) > 0 {
+		if strings.HasPrefix(param(q, "build", "latest"), "latest") {
+			bs, e := s.cachedBuilds(r.Context(), false, metaVersion)
+			if e != nil {
+				return nil, e
+			}
+			if len(bs) > 0 {
 				latest = bs[0].Build
 			}
 		}
@@ -381,20 +291,20 @@ func (s *Server) route(r *http.Request, q url.Values) (object, error) {
 		if e != nil {
 			return nil, e
 		}
-		release, e := s.reserve(r)
-		if e != nil {
-			return nil, e
+		if err := s.upstreamAdmission(s.clientIP(r)); err != nil {
+			return nil, err
 		}
-		defer release()
 		arches := []string{p.Arch}
 		if p.Arch == "all" {
 			arches = []string{"amd64", "x86", "arm64", "arm"}
 		}
+		scanCtx := withScanBudget(r.Context())
 		found := map[string]*Update{}
 		for _, a := range arches {
 			p.Arch = a
-			items, e := s.wu.Scan(r.Context(), p)
+			items, e := s.wu.Scan(scanCtx, p)
 			if e != nil {
+				s.recordPause(e)
 				var ae *apiError
 				if len(arches) > 1 && errors.As(e, &ae) && ae.Code == "NO_UPDATE_FOUND" {
 					continue

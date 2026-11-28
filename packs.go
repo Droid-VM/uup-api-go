@@ -111,6 +111,9 @@ var wcosPrefix = regexp.MustCompile(`(?i)^appx_(messaging_desktop|[^_]+)_`)
 var retailPrefix = regexp.MustCompile(`(?i)^retail_(.{3,5})_fre_`)
 var holoPrefix = regexp.MustCompile(`(?i)^appx_(Cortana_WCOS|FeedbackHub_WCOS|HEVCExtension_HoloLens|MixedRealityViewer_arm64|MoviesTV_HoloLens|Outlook_WindowsTeam|WinStore_HoloLens)_`)
 
+var legacyNames = strings.NewReplacer("cabs_", "", "metadataesd_", "")
+var packageNames = strings.NewReplacer("prss_signed_appx_", "", "~31bf3856ad364e35", "", "~~.", ".", "~.", ".", "~", "-")
+
 func (u *Update) clean(s string) string {
 	if !u.SHA256Ready {
 		if sku := u.SKU.String(); sku == "189" || sku == "135" {
@@ -121,9 +124,9 @@ func (u *Update) clean(s string) string {
 			return strings.ToLower(retailPrefix.ReplaceAllString(s, "retail/${1}/fre/"))
 		}
 		s = strings.ToLower(s)
-		s = strings.NewReplacer("cabs_", "", "metadataesd_", "").Replace(s)
+		s = legacyNames.Replace(s)
 	}
-	return strings.NewReplacer("prss_signed_appx_", "", "~31bf3856ad364e35", "", "~~.", ".", "~.", ".", "~", "-").Replace(s)
+	return packageNames.Replace(s)
 }
 func collision(n, sha string) string {
 	ext := path.Ext(n)

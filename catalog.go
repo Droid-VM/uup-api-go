@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
 const maxMetadata = 64 << 20
@@ -155,11 +154,13 @@ func (u *Update) validate() error {
 }
 
 type Store struct {
-	dir    string
-	mu     sync.RWMutex
-	stamp  time.Time
-	builds map[string]Build
-	paths  map[string]string
+	dir          string
+	mu           sync.RWMutex
+	stamp        string
+	infoVersions map[string]string
+	infos        map[string]Info
+	builds       map[string]Build
+	paths        map[string]string
 }
 
 func OpenStore(dir string) (*Store, error) {
@@ -178,13 +179,15 @@ func (s *Store) refresh() error {
 	full := filepath.Join(s.dir, "fileinfo/full")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, e := os.Stat(full)
+	stamp, e := versions(full, filepath.Join(s.dir, "fileinfo/metadata"))
 	if e != nil {
 		return e
 	}
-	if st.ModTime().Equal(s.stamp) {
+	if stamp == s.stamp {
 		return nil
 	}
+	infoVersions := map[string]string{}
+	infos := map[string]Info{}
 	paths := map[string]string{}
 	builds := map[string]Build{}
 	items, e := os.ReadDir(full)
@@ -209,12 +212,18 @@ func (s *Store) refresh() error {
 		}
 		path := filepath.Join(full, name)
 		paths[id] = path
-		if s.paths[id] == path {
+		meta := filepath.Join(s.dir, "fileinfo/metadata", name)
+		v, e := versions(path, meta)
+		if e != nil {
+			return e
+		}
+		infoVersions[id] = v
+		if s.paths[id] == path && s.infoVersions[id] == v {
 			builds[id] = s.builds[id]
+			infos[id] = s.infos[id]
 			continue
 		}
 		var info Info
-		meta := filepath.Join(s.dir, "fileinfo/metadata", name)
 		e = readJSON(meta, &info)
 		if errors.Is(e, os.ErrNotExist) {
 			e = readJSON(path, &info)
@@ -222,14 +231,22 @@ func (s *Store) refresh() error {
 		if e != nil {
 			return fmt.Errorf("%s: %w", name, e)
 		}
+		infos[id] = info
 		builds[id] = Build{info.Title, info.Build, info.Arch, info.Created, id}
 	}
-	s.paths, s.builds, s.stamp = paths, builds, st.ModTime()
+	s.paths, s.builds, s.infos, s.infoVersions, s.stamp = paths, builds, infos, infoVersions, stamp
 	return nil
 }
 func (s *Store) index(id string, i Info, path string) {
 	s.paths[id] = path
+	s.infos[id] = i
 	s.builds[id] = Build{i.Title, i.Build, i.Arch, i.Created, id}
+}
+func (s *Store) summary(id string) (Info, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v, ok := s.infos[id]
+	return v, ok
 }
 func (s *Store) Get(id string) (*Update, error) {
 	if id == "" {
@@ -301,11 +318,11 @@ func newer(a, b string) bool {
 }
 func (s *Store) Builds(date bool) []Build {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	out := make([]Build, 0, len(s.builds))
 	for _, b := range s.builds {
 		out = append(out, b)
 	}
+	s.mu.RUnlock()
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i], out[j]
 		if date && a.Created != b.Created {
