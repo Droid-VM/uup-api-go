@@ -18,9 +18,8 @@ import (
 )
 
 const maxMetadata = 64 << 20
-const jsonVersion = "0.2.3"
-const apiVersion = "uup-api-go/0.1"
 
+// object is used only for HTTP representations, not for on-disk metadata.
 type object = map[string]any
 type apiError struct {
 	Status int
@@ -29,7 +28,12 @@ type apiError struct {
 
 func (e *apiError) Error() string { return e.Code }
 func bad(code string) error       { return &apiError{400, code} }
-func upstream(code string) error  { return &apiError{500, code} }
+func upstream(code string) error {
+	if code == "WU_REQUEST_TIMED_OUT" {
+		return &apiError{504, code}
+	}
+	return &apiError{502, code}
+}
 
 var idRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(_rev\.[1-9][0-9]{0,9})?$`)
 var sha1RE = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -37,7 +41,16 @@ var sha256RE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var langRE = regexp.MustCompile(`^[a-z]{2,3}(-[a-z0-9]{2,8}){1,3}$`)
 var editionRE = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_-]{0,95}$`)
 
-func validID(s string) bool { return idRE.MatchString(s) }
+func validID(s string) bool {
+	if !idRE.MatchString(s) {
+		return false
+	}
+	if _, rev, ok := strings.Cut(s, "_rev."); ok {
+		n, e := strconv.ParseUint(rev, 10, 32)
+		return e == nil && n > 1
+	}
+	return true
+}
 func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {

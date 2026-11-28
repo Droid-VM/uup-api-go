@@ -27,7 +27,7 @@ uup-api import-sync [-data DIR] [-arch arm64] [-build 26100.1] [-ring Retail] RE
 uup-api import-pack [-data DIR] -id UPDATE -lang LANG -edition EDITION COMPDB.xml [...]
 
 The data directory can be an existing UUP database with fileinfo/full, fileinfo/metadata and packs.
-Use noLinks=1 to query file metadata without contacting Windows Update.`
+The API root advertises the v1 catalog and its OpenAPI contract. Browsing the catalog never contacts Windows Update.`
 
 func run(args []string) error {
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {

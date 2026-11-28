@@ -31,11 +31,9 @@ type ServeConfig struct {
 	TLSKey                 string   `json:"tls_key"`
 	AllowPlainHTTP         bool     `json:"allow_plain_http"`
 	PublishAuthorizedLinks bool     `json:"publish_authorized_links"`
-	PublicScan             bool     `json:"public_scan"`
 	AdminTokenFile         string   `json:"admin_token_file"`
 	CacheMiB               int      `json:"cache_mib"`
 	MetadataTTL            int      `json:"metadata_ttl_seconds"`
-	ScanTTL                int      `json:"scan_ttl_seconds"`
 	LinkTTL                int      `json:"link_ttl_seconds"`
 	MaxConnections         int      `json:"max_connections"`
 	MaxRequests            int      `json:"max_requests"`
@@ -49,7 +47,7 @@ type ServeConfig struct {
 }
 
 func DefaultConfig() ServeConfig {
-	return ServeConfig{Listen: "127.0.0.1:8080", Data: "data", APIPrefix: "/", TrustedProxies: []string{}, CacheMiB: 128, MetadataTTL: 60, ScanTTL: 90, LinkTTL: 60, MaxConnections: 256, MaxRequests: 64, MaxWorkers: 6, MaxUpstream: 3, RequestRate: 200, IPRate: 12, IPBurst: 24, UpstreamRate: 2, RequestTimeout: 90}
+	return ServeConfig{Listen: "127.0.0.1:8080", Data: "data", APIPrefix: "/", TrustedProxies: []string{}, CacheMiB: 128, MetadataTTL: 60, LinkTTL: 60, MaxConnections: 256, MaxRequests: 64, MaxWorkers: 6, MaxUpstream: 3, RequestRate: 200, IPRate: 12, IPBurst: 24, UpstreamRate: 2, RequestTimeout: 90}
 }
 func ReadConfig(path string) (ServeConfig, error) {
 	cfg := DefaultConfig()
@@ -91,7 +89,7 @@ func (c ServeConfig) validate() error {
 		name      string
 		v, lo, hi int
 	}{
-		{"cache_mib", c.CacheMiB, 1, 4096}, {"metadata_ttl_seconds", c.MetadataTTL, 1, 86400}, {"scan_ttl_seconds", c.ScanTTL, 1, 3600}, {"link_ttl_seconds", c.LinkTTL, 1, 3600}, {"max_connections", c.MaxConnections, 1, 16384}, {"max_requests", c.MaxRequests, 1, 4096}, {"max_workers", c.MaxWorkers, 1, 64}, {"max_upstream", c.MaxUpstream, 1, 32}, {"requests_per_second", c.RequestRate, 1, 100000}, {"ip_requests_per_second", c.IPRate, 1, 10000}, {"ip_burst", c.IPBurst, 1, 10000}, {"upstream_jobs_per_second", c.UpstreamRate, 1, 100}, {"request_timeout_seconds", c.RequestTimeout, 5, 300}} {
+		{"cache_mib", c.CacheMiB, 1, 4096}, {"metadata_ttl_seconds", c.MetadataTTL, 1, 86400}, {"link_ttl_seconds", c.LinkTTL, 1, 3600}, {"max_connections", c.MaxConnections, 1, 16384}, {"max_requests", c.MaxRequests, 1, 4096}, {"max_workers", c.MaxWorkers, 1, 64}, {"max_upstream", c.MaxUpstream, 1, 32}, {"requests_per_second", c.RequestRate, 1, 100000}, {"ip_requests_per_second", c.IPRate, 1, 10000}, {"ip_burst", c.IPBurst, 1, 10000}, {"upstream_jobs_per_second", c.UpstreamRate, 1, 100}, {"request_timeout_seconds", c.RequestTimeout, 5, 300}} {
 		if b.v < b.lo || b.v > b.hi {
 			return fmt.Errorf("%s must be between %d and %d", b.name, b.lo, b.hi)
 		}

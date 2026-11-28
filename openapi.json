@@ -1,0 +1,500 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "UUP Catalog API",
+    "version": "1.0.0",
+    "description": "Update IDs and revision numbers identify catalog resources. Public GETs support ETag. POST commands are never cached by HTTP intermediaries. Limits and link expiry are enforced per service instance."
+  },
+  "servers": [{"url": "./", "description": "Relative to the path serving this document."}],
+  "paths": {
+    "/updates": {
+      "get": {
+        "operationId": "listUpdates",
+        "summary": "Browse locally indexed update revisions, most recently discovered first.",
+        "parameters": [
+          {"$ref": "#/components/parameters/q"},
+          {"$ref": "#/components/parameters/architecture"},
+          {"$ref": "#/components/parameters/limit"},
+          {"$ref": "#/components/parameters/cursor"},
+          {"$ref": "#/components/parameters/If-None-Match"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {"type": "array", "items": {"$ref": "#/components/schemas/Update"}},
+                    "total": {"type": "integer", "minimum": 0},
+                    "nextCursor": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+                  },
+                  "required": ["items", "total", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"},
+          "304": {"$ref": "#/components/responses/NotModified"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"},
+          "409": {"$ref": "#/components/responses/StaleCursor"}
+        }
+      }
+    },
+    "/updates/{id}/revisions/{revision}": {
+      "get": {
+        "operationId": "getRevision",
+        "summary": "Inspect one exact Windows Update revision.",
+        "parameters": [
+          {"$ref": "#/components/parameters/id"},
+          {"$ref": "#/components/parameters/revision"},
+          {"$ref": "#/components/parameters/If-None-Match"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Revision"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"},
+          "304": {"$ref": "#/components/responses/NotModified"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"}
+        }
+      }
+    },
+    "/updates/{id}/revisions/{revision}/variants": {
+      "get": {
+        "operationId": "listVariants",
+        "summary": "List language/edition combinations from imported package indexes. Empty means none are indexed.",
+        "parameters": [
+          {"$ref": "#/components/parameters/id"},
+          {"$ref": "#/components/parameters/revision"},
+          {"$ref": "#/components/parameters/If-None-Match"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Variant"}}},
+                  "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"},
+          "304": {"$ref": "#/components/responses/NotModified"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"}
+        }
+      }
+    },
+    "/updates/{id}/revisions/{revision}/files": {
+      "get": {
+        "operationId": "listFiles",
+        "summary": "Page through eligible files in file-ID order, optionally for one language and edition. No network request or signed URLs.",
+        "parameters": [
+          {"$ref": "#/components/parameters/id"},
+          {"$ref": "#/components/parameters/revision"},
+          {"$ref": "#/components/parameters/language"},
+          {"$ref": "#/components/parameters/edition"},
+          {"$ref": "#/components/parameters/limit"},
+          {"$ref": "#/components/parameters/cursor"},
+          {"$ref": "#/components/parameters/If-None-Match"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {"type": "array", "items": {"$ref": "#/components/schemas/File"}},
+                    "total": {"type": "integer", "minimum": 0},
+                    "nextCursor": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+                  },
+                  "required": ["items", "total", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"},
+          "304": {"$ref": "#/components/responses/NotModified"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"},
+          "409": {"$ref": "#/components/responses/StaleCursor"}
+        }
+      }
+    },
+    "/updates/{id}/revisions/{revision}/download-links": {
+      "post": {
+        "operationId": "resolveLinks",
+        "summary": "Resolve only the requested file IDs, in request order; the response is no-store.",
+        "parameters": [{"$ref": "#/components/parameters/id"}, {"$ref": "#/components/parameters/revision"}],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Link"}}},
+                  "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "413": {"$ref": "#/components/responses/BodyTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "502": {"$ref": "#/components/responses/UpstreamFailure"},
+          "504": {"$ref": "#/components/responses/Timeout"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fileIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{40}$",
+                      "description": "Microsoft file identity within the revision. Verify file integrity with sha256, not this identifier."
+                    },
+                    "minItems": 1,
+                    "maxItems": 128,
+                    "uniqueItems": true
+                  }
+                },
+                "required": ["fileIds"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [{}, {"operatorToken": []}]
+      }
+    },
+    "/admin/sync": {
+      "post": {
+        "operationId": "syncCatalog",
+        "summary": "Synchronously discover and import revisions from one Windows Update profile. Requires an operator bearer token; completion is returned only after persistence.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {"type": "array", "items": {"$ref": "#/components/schemas/Update"}},
+                    "added": {"type": "integer", "minimum": 0},
+                    "completedAt": {"type": "string", "format": "date-time"}
+                  },
+                  "required": ["items", "added", "completedAt"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "413": {"$ref": "#/components/responses/BodyTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "502": {"$ref": "#/components/responses/UpstreamFailure"},
+          "504": {"$ref": "#/components/responses/Timeout"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SyncInput"}}}
+        },
+        "security": [{"operatorToken": []}]
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "openapi",
+        "summary": "Read this v1 interface contract.",
+        "parameters": [{"$ref": "#/components/parameters/If-None-Match"}],
+        "responses": {
+          "200": {"description": "Success", "content": {"application/json": {"schema": {"type": "object"}}}},
+          "default": {"$ref": "#/components/responses/Error"},
+          "304": {"$ref": "#/components/responses/NotModified"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "operatorToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Server-managed operator token. Link issuance may also require it for private delivery sources."
+      }
+    },
+    "schemas": {
+      "Update": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+          "revision": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+          "title": {"type": "string"},
+          "build": {"type": "string"},
+          "architecture": {"type": "string"},
+          "discoveredAt": {"type": "string", "format": "date-time"},
+          "href": {"type": "string", "format": "uri-reference"}
+        },
+        "required": ["id", "revision", "title", "build", "architecture", "discoveredAt", "href"],
+        "additionalProperties": false
+      },
+      "Revision": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+          "revision": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+          "title": {"type": "string"},
+          "build": {"type": "string"},
+          "architecture": {"type": "string"},
+          "discoveredAt": {"type": "string", "format": "date-time"},
+          "href": {"type": "string", "format": "uri-reference"},
+          "variants": {"type": "string", "format": "uri-reference"},
+          "files": {"type": "string", "format": "uri-reference"},
+          "downloadLinks": {"type": "string", "format": "uri-reference"}
+        },
+        "required": [
+          "id",
+          "revision",
+          "title",
+          "build",
+          "architecture",
+          "discoveredAt",
+          "href",
+          "variants",
+          "files",
+          "downloadLinks"
+        ],
+        "additionalProperties": false
+      },
+      "Variant": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
+            "required": ["id", "name"],
+            "additionalProperties": false
+          },
+          "editions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
+              "required": ["id", "name"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["language", "editions"],
+        "additionalProperties": false
+      },
+      "File": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}$",
+            "description": "Microsoft file identity within the revision. Verify file integrity with sha256, not this identifier."
+          },
+          "name": {"type": "string"},
+          "sizeBytes": {"type": "integer", "minimum": 0},
+          "sha256": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]}
+        },
+        "required": ["id", "name", "sizeBytes", "sha256"],
+        "additionalProperties": false
+      },
+      "Link": {
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}$",
+            "description": "Microsoft file identity within the revision. Verify file integrity with sha256, not this identifier."
+          },
+          "url": {"type": "string", "format": "uri", "pattern": "^https://"},
+          "expiresAt": {"anyOf": [{"type": "string", "format": "date-time"}, {"type": "null"}]}
+        },
+        "required": ["fileId", "url", "expiresAt"],
+        "additionalProperties": false
+      },
+      "SyncInput": {
+        "type": "object",
+        "properties": {
+          "architecture": {"type": "string", "enum": ["arm64", "amd64", "x86", "arm"]},
+          "clientBuild": {
+            "type": "string",
+            "pattern": "^10\\.0\\.[1-9][0-9]{3,9}\\.(0|[1-9][0-9]{0,9})$",
+            "description": "Windows client baseline, e.g. 10.0.26100.1; major build >=9841"
+          },
+          "channel": {
+            "type": "string",
+            "enum": ["retail", "release-preview", "beta", "dev", "canary"],
+            "default": "retail"
+          },
+          "sku": {"type": "integer", "minimum": 0, "maximum": 4294967295, "default": 48}
+        },
+        "required": ["architecture", "clientBuild"],
+        "additionalProperties": false
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {"code": {"type": "string"}, "message": {"type": "string"}},
+            "required": ["code", "message"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["error"],
+        "additionalProperties": false
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Error; the machine-readable reason is error.code.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "NotModified": {"description": "Unchanged public representation (If-None-Match)."},
+      "BadRequest": {
+        "description": "Invalid argument or JSON body",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "NotFound": {
+        "description": "Route, revision, file or variant does not exist",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "MethodNotAllowed": {
+        "description": "Wrong HTTP method; see Allow",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "TooManyRequests": {
+        "description": "Limited; respect Retry-After",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "StaleCursor": {
+        "description": "Collection changed or cursor belongs to a different selection; restart from the first page.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "Unauthorized": {
+        "description": "Missing or invalid operator credential",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "Forbidden": {
+        "description": "Access is disabled or origin is not permitted",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "BodyTooLarge": {
+        "description": "JSON body exceeds 16 KiB",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "UnsupportedMediaType": {
+        "description": "Expected application/json",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "UpstreamFailure": {
+        "description": "Windows Update failed",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "Timeout": {
+        "description": "Request timed out",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      }
+    },
+    "parameters": {
+      "q": {"name": "q", "in": "query", "required": false, "schema": {"type": "string", "maxLength": 128}},
+      "architecture": {
+        "name": "architecture",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "string", "enum": ["arm64", "amd64", "x86", "arm"]}
+      },
+      "limit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 100}
+      },
+      "cursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 96,
+          "description": "Opaque cursor from nextCursor. Reuse the same filters; restart on 409."
+        }
+      },
+      "If-None-Match": {"name": "If-None-Match", "in": "header", "required": false, "schema": {"type": "string"}},
+      "id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}
+      },
+      "revision": {
+        "name": "revision",
+        "in": "path",
+        "required": true,
+        "schema": {"type": "integer", "minimum": 1, "maximum": 4294967295}
+      },
+      "language": {
+        "name": "language",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "string", "maxLength": 48}
+      },
+      "edition": {
+        "name": "edition",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "string", "maxLength": 96, "description": "Requires language"}
+      }
+    }
+  }
+}

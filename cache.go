@@ -15,7 +15,6 @@ type value struct {
 	data  any
 	size  int64
 	until time.Time
-	first any
 }
 type entry struct {
 	key string
@@ -98,7 +97,6 @@ func (m *memo) get(ctx context.Context, key string, slots chan struct{}, load fu
 				delete(m.pending, key)
 				if err == nil && work.Err() == nil && time.Now().Before(v.until) {
 					x := v
-					x.first = nil
 					x.size += int64(len(key)) + 256
 					if x.size <= m.budget {
 						for m.used+x.size > m.budget || m.lru.Len() >= 4096 {
@@ -118,9 +116,6 @@ func (m *memo) get(ctx context.Context, key string, slots chan struct{}, load fu
 	m.mu.Unlock()
 	select {
 	case <-f.done:
-		if leader && f.v.first != nil {
-			return f.v.first, f.err
-		}
 		return f.v.data, f.err
 	case <-ctx.Done():
 		m.mu.Lock()

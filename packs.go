@@ -76,30 +76,6 @@ func friendly(name string, names map[string]string) string {
 	return name
 }
 func hidden(e string) bool { return e == "LXP" || e == "FOD" }
-func appx(p Packs) bool    { _, ok := p["neutral"]["APP"]; return ok }
-func groupNames(p Packs, lang string) ([]string, map[string]string) {
-	list := []string{}
-	labels := map[string]string{}
-	if lang != "" {
-		for _, ed := range sortedKeys(p[lang]) {
-			if !hidden(ed) {
-				list = append(list, ed)
-				labels[ed] = friendly(ed, editionNames)
-			}
-		}
-	} else {
-		for _, l := range sortedKeys(p) {
-			for ed := range p[l] {
-				if !hidden(ed) {
-					list = append(list, l)
-					labels[l] = friendly(l, languageNames)
-					break
-				}
-			}
-		}
-	}
-	return list, labels
-}
 
 type item struct {
 	File
