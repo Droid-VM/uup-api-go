@@ -1,8 +1,10 @@
 package uup
 
 import (
+	"encoding/json"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -50,10 +52,28 @@ func buildMajor(build string) string {
 	return major
 }
 
+func isServerSKU(raw json.Number) bool {
+	if raw == "" {
+		return false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return false
+	}
+	switch n {
+	case 7, 8, 12, 13, 79, 80, 120, 145, 146, 147, 148, 159, 160, 406, 407, 408:
+		return true
+	}
+	return false
+}
+
 func classifyFamily(info Info) (id, name string) {
+	if isServerSKU(info.SKU) {
+		return "windows-server", "Windows Server"
+	}
 	lower := strings.ToLower(info.Title)
 	switch {
-	case strings.Contains(lower, "windows server"):
+	case strings.Contains(lower, "windows server"), strings.Contains(lower, "server operating system"):
 		return "windows-server", "Windows Server"
 	case strings.Contains(lower, "windows 11"):
 		return "windows11", "Windows 11"
@@ -83,13 +103,25 @@ func classifyVersion(familyID string, info Info) (id, name, query string) {
 			}
 			return yr, label, "Windows Server " + yr
 		}
+		switch major {
+		case "26100":
+			q := info.Build
+			if q == "" {
+				q = major
+			}
+			return "2025", "2025 (26100)", q
+		case "20348":
+			return "2022", "2022 (20348)", "20348"
+		case "17763":
+			return "2019", "2019 (17763)", "17763"
+		}
 		if m := versionCodeRE.FindStringSubmatch(info.Title); len(m) == 2 {
 			code := strings.ToUpper(m[1])
 			label := code
 			if major != "" {
 				label = code + " (" + major + ")"
 			}
-			return strings.ToLower(code), label, code
+			return strings.ToLower(code), label, major
 		}
 		if m := yearTokenRE.FindStringSubmatch(info.Title); len(m) == 2 {
 			yr := m[1]
@@ -107,6 +139,20 @@ func classifyVersion(familyID string, info Info) (id, name, query string) {
 				label = code + " (" + major + ")"
 			}
 			return strings.ToLower(code), label, code
+		}
+		if familyID == "windows11" {
+			switch major {
+			case "26200":
+				return "25h2", "25H2 (26200)", "26200"
+			case "26100":
+				return "24h2", "24H2 (26100)", "26100"
+			case "22631":
+				return "23h2", "23H2 (22631)", "22631"
+			case "22621":
+				return "22h2", "22H2 (22621)", "22621"
+			case "22000":
+				return "21h2", "21H2 (22000)", "22000"
+			}
 		}
 	}
 	if major != "" {
