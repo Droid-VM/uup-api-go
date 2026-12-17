@@ -7,6 +7,26 @@
   },
   "servers": [{"url": "./", "description": "Relative to the path serving this document."}],
   "paths": {
+    "/options": {
+      "get": {
+        "operationId": "listOptions",
+        "summary": "List available Windows families, versions, channels, and architectures derived from indexed updates.",
+        "parameters": [
+          {"$ref": "#/components/parameters/If-None-Match"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CatalogOptions"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"},
+          "304": {"$ref": "#/components/responses/NotModified"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"}
+        }
+      }
+    },
     "/updates": {
       "get": {
         "operationId": "listUpdates",
@@ -382,6 +402,61 @@
           "sku": {"type": "integer", "minimum": 0, "maximum": 4294967295, "default": 48}
         },
         "required": ["architecture", "clientBuild"],
+        "additionalProperties": false
+      },
+      "CatalogOptions": {
+        "type": "object",
+        "properties": {
+          "families": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "versions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {"type": "string"},
+                      "name": {"type": "string"},
+                      "query": {"type": "string"},
+                      "count": {"type": "integer", "minimum": 0},
+                      "architectures": {"type": "array", "items": {"type": "string"}},
+                      "latestBuild": {"type": "string"},
+                      "latestBuilds": {"type": "object", "additionalProperties": {"type": "string"}}
+                    },
+                    "required": ["id", "name", "query", "count", "architectures", "latestBuild", "latestBuilds"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["id", "name", "versions"],
+              "additionalProperties": false
+            }
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "ring": {"type": "string"},
+                "query": {"type": "string"},
+                "count": {"type": "integer", "minimum": 0},
+                "architectures": {"type": "array", "items": {"type": "string"}},
+                "latestBuild": {"type": "string"},
+                "latestBuilds": {"type": "object", "additionalProperties": {"type": "string"}}
+              },
+              "required": ["id", "name", "ring", "query", "count", "architectures", "latestBuild", "latestBuilds"],
+              "additionalProperties": false
+            }
+          },
+          "architectures": {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["families", "channels", "architectures"],
         "additionalProperties": false
       },
       "Error": {

@@ -101,7 +101,7 @@ func pageOf[T any](items []T, a apiRequest, ver string) (page[T], error) {
 }
 func (s *Server) version(a apiRequest) (string, error) {
 	root := s.db.dir
-	if a.operation == "listUpdates" {
+	if a.operation == "listUpdates" || a.operation == "listOptions" {
 		return versions(filepath.Join(root, "fileinfo/full"), filepath.Join(root, "fileinfo/metadata"))
 	}
 	if a.key == "" {
@@ -168,9 +168,11 @@ func (s *Server) fileIndex(ctx context.Context, a apiRequest, ver string) ([]fil
 func (s *Server) read(ctx context.Context, a apiRequest, ver string) (any, error) {
 	switch a.operation {
 	case "discover":
-		return object{"version": "v1", "updates": s.root() + "/v1/updates", "openapi": s.root() + "/v1/openapi.json"}, nil
+		return object{"version": "v1", "options": s.root() + "/v1/options", "updates": s.root() + "/v1/updates", "openapi": s.root() + "/v1/openapi.json"}, nil
 	case "openapi":
 		return contract, nil
+	case "listOptions":
+		return s.db.Options(), nil
 	case "listUpdates":
 		bs, e := s.cachedBuilds(ctx, true, ver)
 		if e != nil {

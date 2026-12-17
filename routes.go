@@ -32,6 +32,7 @@ type routeDef struct {
 var endpoints = []routeDef{
 	{"discover", "GET", "/", catalogRead},
 	{"openapi", "GET", "/v1/openapi.json", catalogRead},
+	{"listOptions", "GET", "/v1/options", catalogRead},
 	{"listUpdates", "GET", "/v1/updates", catalogRead},
 	{"getRevision", "GET", "/v1/updates/{id}/revisions/{revision}", catalogRead},
 	{"listVariants", "GET", "/v1/updates/{id}/revisions/{revision}/variants", catalogRead},
