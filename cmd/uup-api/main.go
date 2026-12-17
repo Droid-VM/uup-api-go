@@ -133,6 +133,7 @@ func run(args []string) error {
 		listener := &boundedListener{Listener: ln, slots: make(chan struct{}, cfg.MaxConnections), done: make(chan struct{})}
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
+		handler.StartBackgroundSync(ctx)
 		drained := make(chan error, 1)
 		go func() {
 			<-ctx.Done()

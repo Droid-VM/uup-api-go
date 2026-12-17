@@ -105,6 +105,8 @@ func ParseProfile(q url.Values, latest string) (Profile, error) {
 		p.Branch = "ni_release"
 	case n >= 22000:
 		p.Branch = "co_release"
+	case n >= 20348:
+		p.Branch = "fe_release"
 	case n >= 19041:
 		p.Branch = "vb_release"
 	default:

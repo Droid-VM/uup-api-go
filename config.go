@@ -43,7 +43,17 @@ type ServeConfig struct {
 	IPRate                 int      `json:"ip_requests_per_second"`
 	IPBurst                int      `json:"ip_burst"`
 	UpstreamRate           int      `json:"upstream_jobs_per_second"`
-	RequestTimeout         int      `json:"request_timeout_seconds"`
+	RequestTimeout         int          `json:"request_timeout_seconds"`
+	SyncIntervalSeconds    int          `json:"sync_interval_seconds,omitempty"`
+	SyncTargets            []SyncTarget `json:"sync_targets,omitempty"`
+}
+
+// SyncTarget describes a Windows Update profile scanned by the built-in periodic sync loop.
+type SyncTarget struct {
+	Architecture string `json:"architecture"`
+	ClientBuild  string `json:"client_build"`
+	Channel      string `json:"channel,omitempty"`
+	SKU          *int   `json:"sku,omitempty"`
 }
 
 func DefaultConfig() ServeConfig {
@@ -115,6 +125,17 @@ func (c ServeConfig) validate() error {
 			return errors.New("cors_origin must be an HTTP origin")
 		}
 	}
+	if c.SyncIntervalSeconds != 0 && (c.SyncIntervalSeconds < 60 || c.SyncIntervalSeconds > 604800) {
+		return errors.New("sync_interval_seconds must be 0 or between 60 and 604800")
+	}
+	if len(c.SyncTargets) > 64 {
+		return errors.New("too many sync_targets")
+	}
+	for i, t := range c.SyncTargets {
+		if _, err := t.toProfile(); err != nil {
+			return fmt.Errorf("invalid sync_targets[%d]: %w", i, err)
+		}
+	}
 	return nil
 }
 func (c ServeConfig) ValidateListener() error {
@@ -131,6 +152,17 @@ func (c ServeConfig) ValidateListener() error {
 	a, e := netip.ParseAddr(host)
 	if c.TLSCert == "" && !c.AllowPlainHTTP && host != "localhost" && (e != nil || !a.IsLoopback()) {
 		return errors.New("non-loopback listener requires TLS, or allow_plain_http behind a TLS proxy")
+	}
+	if c.SyncIntervalSeconds != 0 && (c.SyncIntervalSeconds < 60 || c.SyncIntervalSeconds > 604800) {
+		return errors.New("sync_interval_seconds must be 0 or between 60 and 604800")
+	}
+	if len(c.SyncTargets) > 64 {
+		return errors.New("too many sync_targets")
+	}
+	for i, t := range c.SyncTargets {
+		if _, err := t.toProfile(); err != nil {
+			return fmt.Errorf("invalid sync_targets[%d]: %w", i, err)
+		}
 	}
 	return nil
 }
