@@ -303,6 +303,18 @@ func familyOrder(id string) int {
 	}
 }
 
+func versionTier(id string) int {
+	lower := strings.ToLower(id)
+	switch {
+	case strings.Contains(lower, "canary"):
+		return 2
+	case strings.Contains(lower, "insider") || strings.Contains(lower, "dev") || strings.Contains(lower, "beta"):
+		return 1
+	default:
+		return 0
+	}
+}
+
 func channelOrder(id string) int {
 	switch id {
 	case "retail":
@@ -451,6 +463,10 @@ func buildCatalogOptions(infos map[string]Info) catalogOptions {
 			})
 		}
 		sort.Slice(vers, func(i, j int) bool {
+			ti, tj := versionTier(vers[i].ID), versionTier(vers[j].ID)
+			if ti != tj {
+				return ti < tj
+			}
 			if vers[i].LatestBuild != vers[j].LatestBuild {
 				return newer(vers[i].LatestBuild, vers[j].LatestBuild)
 			}

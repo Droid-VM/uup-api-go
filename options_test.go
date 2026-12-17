@@ -42,6 +42,9 @@ func TestBuildCatalogOptions(t *testing.T) {
 	if opts.Families[0].ID != "windows11" || len(opts.Families[0].Versions) != 3 {
 		t.Fatalf("unexpected windows11 family: %+v", opts.Families[0])
 	}
+	if opts.Families[0].Versions[0].ID != "25h2" || opts.Families[0].Versions[1].ID != "24h2" || opts.Families[0].Versions[2].ID != "canary-27842" {
+		t.Fatalf("expected stable versions before canary, got: %+v", opts.Families[0].Versions)
+	}
 	if opts.Families[1].ID != "windows-server" || opts.Families[1].Versions[0].Query != "Windows Server 2025" {
 		t.Fatalf("unexpected server family: %+v", opts.Families[1])
 	}
