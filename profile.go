@@ -99,8 +99,12 @@ func ParseProfile(q url.Values, latest string) (Profile, error) {
 	}
 	p.Build = "10.0." + strconv.FormatUint(n, 10) + "." + strconv.FormatUint(m, 10)
 	switch {
+	case p.Ring == "CANARY":
+		p.Branch = "rs_prerelease"
 	case n >= 26100:
 		p.Branch = "ge_release"
+	case n >= 25398:
+		p.Branch = "zn_release"
 	case n >= 22621:
 		p.Branch = "ni_release"
 	case n >= 22000:
@@ -109,6 +113,8 @@ func ParseProfile(q url.Values, latest string) (Profile, error) {
 		p.Branch = "fe_release"
 	case n >= 19041:
 		p.Branch = "vb_release"
+	case n >= 17763:
+		p.Branch = "rs5_release"
 	default:
 		p.Branch = "rs_prerelease"
 	}

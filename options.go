@@ -92,9 +92,25 @@ func classifyFamily(info Info) (id, name string) {
 	return "windows", "Windows"
 }
 
+func isLtscSKU(raw json.Number) bool {
+	if raw == "" {
+		return false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	return err == nil && (n == 125 || n == 126 || n == 191)
+}
+
 func classifyVersion(familyID string, info Info) (id, name, query string) {
 	major := buildMajor(info.Build)
+	ring := strings.ToUpper(strings.TrimSpace(info.Ring))
 	if familyID == "windows-server" {
+		if ring != "" && ring != "RETAIL" && major != "" {
+			q := info.Build
+			if q == "" {
+				q = major
+			}
+			return "insider-" + major, "Insider (" + major + ")", q
+		}
 		if m := serverYearRE.FindStringSubmatch(info.Title); len(m) == 2 {
 			yr := m[1]
 			label := yr
@@ -110,6 +126,8 @@ func classifyVersion(familyID string, info Info) (id, name, query string) {
 				q = major
 			}
 			return "2025", "2025 (26100)", q
+		case "25398":
+			return "23h2", "23H2 (25398)", "25398"
 		case "20348":
 			return "2022", "2022 (20348)", "20348"
 		case "17763":
@@ -132,18 +150,42 @@ func classifyVersion(familyID string, info Info) (id, name, query string) {
 			return yr, label, yr
 		}
 	} else {
+		if isLtscSKU(info.SKU) {
+			switch major {
+			case "26100":
+				q := info.Build
+				if q == "" {
+					q = major
+				}
+				return "24h2-ltsc", "24H2 LTSC (26100)", q
+			case "19044":
+				return "ltsc-2021", "LTSC 2021 (19044)", "19044"
+			case "17763":
+				return "ltsc-2019", "LTSC 2019 (17763)", "17763"
+			}
+		}
 		if m := versionCodeRE.FindStringSubmatch(info.Title); len(m) == 2 {
 			code := strings.ToUpper(m[1])
 			label := code
 			if major != "" {
 				label = code + " (" + major + ")"
 			}
-			return strings.ToLower(code), label, code
+			q := major
+			if q == "" {
+				q = code
+			}
+			return strings.ToLower(code), label, q
 		}
 		if familyID == "windows11" {
+			parts := buildParts(info.Build)
+			if len(parts) > 0 && parts[0] >= 27000 {
+				return "canary-" + major, "Canary (" + major + ")", major
+			}
 			switch major {
 			case "26200":
 				return "25h2", "25H2 (26200)", "26200"
+			case "26120":
+				return "24h2-insider", "Insider (26120)", "26120"
 			case "26100":
 				return "24h2", "24H2 (26100)", "26100"
 			case "22631":
@@ -152,6 +194,16 @@ func classifyVersion(familyID string, info Info) (id, name, query string) {
 				return "22h2", "22H2 (22621)", "22621"
 			case "22000":
 				return "21h2", "21H2 (22000)", "22000"
+			}
+		}
+		if familyID == "windows10" {
+			switch major {
+			case "19045":
+				return "22h2", "22H2 (19045)", "19045"
+			case "19044":
+				return "ltsc-2021", "LTSC 2021 (19044)", "19044"
+			case "17763":
+				return "ltsc-2019", "LTSC 2019 (17763)", "17763"
 			}
 		}
 	}

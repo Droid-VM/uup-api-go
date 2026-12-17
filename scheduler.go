@@ -21,31 +21,48 @@ var channelRings = map[string]string{
 
 func intPtr(v int) *int { return &v }
 
-// DefaultSyncTargets returns a curated set of Windows 11, Windows 10, and
-// Windows Server scan profiles across arm64 and amd64 when sync_targets is omitted.
+// DefaultSyncTargets returns a curated set of active Windows 11, Windows 10,
+// and Windows Server scan profiles across arm64 and amd64 when sync_targets is omitted.
 func DefaultSyncTargets() []SyncTarget {
 	return []SyncTarget{
-		// Windows 11 24H2 / 25H2 Retail
+		// Windows 11 25H2 Retail
+		{Architecture: "arm64", ClientBuild: "10.0.26200.1", Channel: "retail"},
+		{Architecture: "amd64", ClientBuild: "10.0.26200.1", Channel: "retail"},
+		// Windows 11 24H2 Retail
 		{Architecture: "arm64", ClientBuild: "10.0.26100.1", Channel: "retail"},
 		{Architecture: "amd64", ClientBuild: "10.0.26100.1", Channel: "retail"},
+		// Windows 11 24H2 Enterprise LTSC (SKU 125)
+		{Architecture: "arm64", ClientBuild: "10.0.26100.1", Channel: "retail", SKU: intPtr(125)},
+		{Architecture: "amd64", ClientBuild: "10.0.26100.1", Channel: "retail", SKU: intPtr(125)},
 		// Windows 11 23H2 Retail
+		{Architecture: "arm64", ClientBuild: "10.0.22631.1", Channel: "retail"},
+		{Architecture: "amd64", ClientBuild: "10.0.22631.1", Channel: "retail"},
+		// Windows 11 22H2 Retail
 		{Architecture: "arm64", ClientBuild: "10.0.22621.1", Channel: "retail"},
 		{Architecture: "amd64", ClientBuild: "10.0.22621.1", Channel: "retail"},
+		// Windows 11 21H2 Retail
+		{Architecture: "arm64", ClientBuild: "10.0.22000.1", Channel: "retail"},
+		{Architecture: "amd64", ClientBuild: "10.0.22000.1", Channel: "retail"},
 		// Windows 11 Insider channels (Release Preview, Beta, Dev, Canary)
-		{Architecture: "arm64", ClientBuild: "10.0.26100.1", Channel: "release-preview"},
-		{Architecture: "amd64", ClientBuild: "10.0.26100.1", Channel: "release-preview"},
-		{Architecture: "arm64", ClientBuild: "10.0.26100.1", Channel: "beta"},
-		{Architecture: "amd64", ClientBuild: "10.0.26100.1", Channel: "beta"},
-		{Architecture: "arm64", ClientBuild: "10.0.26100.1", Channel: "dev"},
-		{Architecture: "amd64", ClientBuild: "10.0.26100.1", Channel: "dev"},
-		{Architecture: "arm64", ClientBuild: "10.0.26100.1", Channel: "canary"},
-		{Architecture: "amd64", ClientBuild: "10.0.26100.1", Channel: "canary"},
-		// Windows 10 22H2 Retail
+		{Architecture: "arm64", ClientBuild: "10.0.26200.1", Channel: "release-preview"},
+		{Architecture: "amd64", ClientBuild: "10.0.26200.1", Channel: "release-preview"},
+		{Architecture: "arm64", ClientBuild: "10.0.26120.1", Channel: "beta"},
+		{Architecture: "amd64", ClientBuild: "10.0.26120.1", Channel: "beta"},
+		{Architecture: "arm64", ClientBuild: "10.0.26200.1", Channel: "dev"},
+		{Architecture: "amd64", ClientBuild: "10.0.26200.1", Channel: "dev"},
+		{Architecture: "arm64", ClientBuild: "10.0.27686.1", Channel: "canary", Flight: "Mainline"},
+		{Architecture: "amd64", ClientBuild: "10.0.27686.1", Channel: "canary", Flight: "Mainline"},
+		// Windows 10 22H2 & LTSC 2021 / 2019
 		{Architecture: "amd64", ClientBuild: "10.0.19041.1", Channel: "retail"},
 		{Architecture: "arm64", ClientBuild: "10.0.19041.1", Channel: "retail"},
-		// Windows Server 2025 & 2022 Retail (SKU 7 = Server Standard)
+		{Architecture: "amd64", ClientBuild: "10.0.19044.1", Channel: "retail", SKU: intPtr(125)},
+		{Architecture: "amd64", ClientBuild: "10.0.17763.1", Channel: "retail", SKU: intPtr(125)},
+		// Windows Server 2025, 23H2, 2022, 2019 & Insider
 		{Architecture: "amd64", ClientBuild: "10.0.26100.1", Channel: "retail", SKU: intPtr(7)},
+		{Architecture: "amd64", ClientBuild: "10.0.25398.1", Channel: "retail", SKU: intPtr(407)},
 		{Architecture: "amd64", ClientBuild: "10.0.20348.1", Channel: "retail", SKU: intPtr(7)},
+		{Architecture: "amd64", ClientBuild: "10.0.17763.1", Channel: "retail", SKU: intPtr(7)},
+		{Architecture: "amd64", ClientBuild: "10.0.26100.1", Channel: "dev", SKU: intPtr(7)},
 	}
 }
 
@@ -60,10 +77,17 @@ func (t SyncTarget) toProfile() (Profile, error) {
 	if !ok {
 		return Profile{}, bad("INVALID_CHANNEL")
 	}
+	buildSpec := t.ClientBuild
+	if t.ThisOnly {
+		buildSpec += "+thisonly"
+	}
 	values := url.Values{
 		"arch":  {t.Architecture},
-		"build": {t.ClientBuild},
+		"build": {buildSpec},
 		"ring":  {ring},
+	}
+	if strings.TrimSpace(t.Flight) != "" {
+		values.Set("flight", strings.TrimSpace(t.Flight))
 	}
 	if t.SKU != nil {
 		values.Set("sku", strconv.Itoa(*t.SKU))
@@ -140,6 +164,15 @@ func (s *Server) runBackgroundSyncPass(ctx context.Context, profiles []Profile) 
 			}
 		}
 		added, seen, err := s.syncProfileBackground(ctx, p)
+		if err != nil && ctx.Err() == nil {
+			// One retry on transient network/read failure before moving on.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
+			added, seen, err = s.syncProfileBackground(ctx, p)
+		}
 		if err != nil {
 			failures++
 			fmt.Fprintf(os.Stderr, "uup-api: sync %s %s %s sku=%d failed: %v\n",

@@ -53,7 +53,9 @@ type SyncTarget struct {
 	Architecture string `json:"architecture"`
 	ClientBuild  string `json:"client_build"`
 	Channel      string `json:"channel,omitempty"`
+	Flight       string `json:"flight,omitempty"`
 	SKU          *int   `json:"sku,omitempty"`
+	ThisOnly     bool   `json:"this_only,omitempty"`
 }
 
 func DefaultConfig() ServeConfig {
