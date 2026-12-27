@@ -47,6 +47,19 @@ func (m *memo) remove(e *list.Element) {
 	m.lru.Remove(e)
 }
 
+// sweep drops expired entries, so that reloading them does not push out live
+// ones: a file list expires while the links of a large revision are fetched.
+func (m *memo) sweep() {
+	now := time.Now()
+	for e := m.lru.Front(); e != nil; {
+		next := e.Next()
+		if !now.Before(e.Value.(entry).v.until) {
+			m.remove(e)
+		}
+		e = next
+	}
+}
+
 // Cache fills run outside net/http's handler goroutine. Keep the same panic
 // isolation without printing upstream data, and release all waiters on error.
 func fill(ctx context.Context, load func(context.Context) (value, error)) (v value, err error) {
@@ -110,6 +123,9 @@ func (m *memo) load(ctx context.Context, key string, slots chan struct{}, keep b
 					x := v
 					x.size += int64(len(key)) + 256
 					if x.size <= m.budget {
+						if m.used+x.size > m.budget {
+							m.sweep()
+						}
 						for m.used+x.size > m.budget || m.lru.Len() >= 4096 {
 							m.remove(m.lru.Back())
 						}

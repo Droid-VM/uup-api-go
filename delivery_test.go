@@ -95,6 +95,25 @@ func TestLinksUntil(t *testing.T) {
 	}
 }
 
+func TestExpiredEntriesGoFirst(t *testing.T) {
+	m := newMemo(3000, time.Minute)
+	put := func(key string, ttl time.Duration) {
+		if _, err := m.get(context.Background(), key, nil, func(context.Context) (value, error) {
+			return value{data: key, size: 700, until: time.Now().Add(ttl)}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("links", time.Minute)
+	put("old list", 20*time.Millisecond)
+	put("list", time.Minute)
+	time.Sleep(30 * time.Millisecond)
+	put("new list", time.Minute) // needs room: the expired list goes, not the older links
+	if m.entries["links"] == nil || m.entries["list"] == nil || m.entries["new list"] == nil || m.entries["old list"] != nil {
+		t.Fatalf("kept %v", sortedKeys(m.entries))
+	}
+}
+
 func TestLinksCachedAndKept(t *testing.T) {
 	ids := []string{strings.Repeat("0a", 20), strings.Repeat("0b", 20), strings.Repeat("0c", 20)}
 	var calls atomic.Int32
