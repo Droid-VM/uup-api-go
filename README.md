@@ -116,6 +116,8 @@ Key configuration notes:
 - `sync_interval_seconds`: Set to `0` to disable background sync, or between
   `60` and `604800` seconds. When `sync_targets` is omitted, a curated default
   matrix of Windows 11, Windows 10, and Windows Server profiles is scanned.
+  A target with `"upgrade_to": "25H2"` and an older `client_build` finds the
+  feature update, which also carries the preinstalled apps.
 - `proxy_route_root`: Set to `"/"` or `"//"` when a trusted reverse proxy
   strips `api_prefix` before forwarding requests.
 

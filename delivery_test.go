@@ -155,3 +155,42 @@ func TestLinksDuringSync(t *testing.T) {
 	stop()
 	<-done
 }
+
+func TestUpgradeTarget(t *testing.T) {
+	target := SyncTarget{Architecture: "arm64", ClientBuild: "10.0.22631.6199", UpgradeTo: "25H2"}
+	p, err := target.toProfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "&UpgEx_GE24H2=Green&GStatus_GE24H2=2&TargetReleaseVersion=25H2&TargetProductVersion=Windows 11"
+	if !strings.HasSuffix(p.attrs(), want) {
+		t.Fatalf("scan attributes: %s", p.attrs())
+	}
+	r := records{"1": {id: testUpdate, rev: "1", title: "Windows 11, version 25H2", version: "10.0.26200.10251",
+		files: map[string]File{strings.Repeat("0a", 20): {Name: "a.cab", Size: "1"}}}}
+	found, err := r.build(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{strings.Repeat("0a", 20)}
+	var asked string
+	s := deliveryServer(t, found[testUpdate].Info, ids, func(r *http.Request) (*http.Response, error) {
+		b, _ := io.ReadAll(r.Body)
+		asked = string(b)
+		return linkReply(ids), nil
+	})
+	if w := askLinks(context.Background(), s, ids[0]); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if !strings.Contains(asked, esc(want)) {
+		t.Fatalf("links asked without the upgrade attributes: %s", asked)
+	}
+	for _, bad := range []SyncTarget{
+		{Architecture: "arm64", ClientBuild: "10.0.22631.1", UpgradeTo: "25H2&x=1"},
+		{Architecture: "arm64", ClientBuild: "10.0.22631.1", Channel: "dev", UpgradeTo: "25H2"},
+	} {
+		if _, err := bad.toProfile(); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+}

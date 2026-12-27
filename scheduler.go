@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,8 @@ var channelRings = map[string]string{
 	"canary":          "CANARY",
 }
 
+var upgradeRE = regexp.MustCompile(`^2[4-9]H2$`)
+
 func intPtr(v int) *int { return &v }
 
 // DefaultSyncTargets returns a curated set of active Windows 11, Windows 10,
@@ -31,6 +34,13 @@ func DefaultSyncTargets() []SyncTarget {
 		// Windows 11 24H2 Retail
 		{Architecture: "arm64", ClientBuild: "10.0.26100.1", Channel: "retail"},
 		{Architecture: "amd64", ClientBuild: "10.0.26100.1", Channel: "retail"},
+		// Windows 11 25H2 and 24H2 feature updates. A client that already runs the
+		// version is only offered its monthly updates, which do not carry the
+		// preinstalled apps. An older 23H2 client is offered an older revision.
+		{Architecture: "arm64", ClientBuild: "10.0.22631.6199", Channel: "retail", UpgradeTo: "25H2"},
+		{Architecture: "amd64", ClientBuild: "10.0.22631.6199", Channel: "retail", UpgradeTo: "25H2"},
+		{Architecture: "arm64", ClientBuild: "10.0.22631.6199", Channel: "retail", UpgradeTo: "24H2"},
+		{Architecture: "amd64", ClientBuild: "10.0.22631.6199", Channel: "retail", UpgradeTo: "24H2"},
 		// Windows 11 24H2 Enterprise LTSC (SKU 125)
 		{Architecture: "arm64", ClientBuild: "10.0.26100.1", Channel: "retail", SKU: intPtr(125)},
 		{Architecture: "amd64", ClientBuild: "10.0.26100.1", Channel: "retail", SKU: intPtr(125)},
@@ -99,6 +109,10 @@ func (t SyncTarget) toProfile() (Profile, error) {
 	if p.Build != t.ClientBuild {
 		return Profile{}, bad("INVALID_CLIENT_BUILD")
 	}
+	if t.UpgradeTo != "" && (!upgradeRE.MatchString(t.UpgradeTo) || p.Ring != "RETAIL") {
+		return Profile{}, bad("INVALID_UPGRADE_TARGET")
+	}
+	p.UpgradeTo = t.UpgradeTo
 	return p, nil
 }
 
@@ -190,6 +204,9 @@ func (s *Server) runBackgroundSyncPass(ctx context.Context, profiles []Profile) 
 		time.Since(start).Round(time.Millisecond), totalAdded, totalSeen, failures)
 }
 
+// The single sync goroutine scans one profile at a time. It takes no s.online
+// slot: a pass can last over an hour on a slow route, and download links asked
+// for meanwhile would all be refused.
 func (s *Server) syncProfileBackground(ctx context.Context, p Profile) (added, seen int, err error) {
 	timeout := time.Duration(s.cfg.RequestTimeout) * time.Second
 	if timeout < 240*time.Second {
@@ -198,9 +215,6 @@ func (s *Server) syncProfileBackground(ctx context.Context, p Profile) (added, s
 	scanCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-// The single sync goroutine scans one profile at a time. It takes no s.online
-// slot: a pass can last over an hour on a slow route, and download links asked
-// for meanwhile would all be refused.
 	found, err := s.wu.Scan(scanCtx, p)
 	if err != nil {
 		s.recordPause(err)

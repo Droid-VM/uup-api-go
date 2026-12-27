@@ -231,6 +231,7 @@ func (rs records) build(p Profile) (map[string]*Update, error) {
 			u.Flags = []string{"thisonly"}
 		}
 		u.TargetRelease = json.Number(p.TargetRelease)
+		u.UpgradeTo = p.UpgradeTo // the links are only issued to a client asking the same way
 		if err := u.validate(); err != nil {
 			return nil, err
 		}

@@ -42,6 +42,8 @@ type Profile struct {
 	SKU                                     int
 	ThisOnly                                bool
 	TargetRelease                           string
+	// UpgradeTo is the Windows 11 version, e.g. 25H2, an older client asks to be upgraded to.
+	UpgradeTo string
 }
 type Client struct {
 	http       *http.Client
@@ -311,6 +313,11 @@ func (p Profile) attrs() string {
 	if p.TargetRelease != "" {
 		extra += "&FlightUpgradeTarget=" + p.TargetRelease
 	}
+	if p.UpgradeTo != "" {
+		// Without a passed compatibility check Microsoft only offers updates of the installed version.
+		// 25H2 shares the check of 24H2.
+		extra += "&UpgEx_GE24H2=Green&GStatus_GE24H2=2&TargetReleaseVersion=" + p.UpgradeTo + "&TargetProductVersion=Windows 11"
+	}
 	return "E:App=WU_OS&AppVer=" + p.Build + "&OSVersion=" + p.Build + "&OSArchitecture=" + p.Arch + "&DeviceFamily=" + family + "&InstallationType=" + install + "&ProductType=" + kind + "&OSSkuId=" + strconv.Itoa(p.SKU) + "&FlightRing=" + ring + "&FlightingBranchName=" + channel + "&FlightContent=" + p.Flight + "&IsRetailOS=" + retail + "&IsFlightingEnabled=" + on + "&OSUILocale=en-US&InstallLanguage=en-US&AllowInPlaceUpgrade=1&ReleaseType=" + p.Type + "&CurrentBranch=" + p.Branch + extra
 }
 
@@ -504,7 +511,7 @@ func (c *Client) Resolve(ctx context.Context, id string, i Info) (map[string]loc
 	if !ok {
 		rev = "1"
 	}
-	p := Profile{Arch: i.FetchArch, Ring: i.Ring, Flight: i.Flight, Build: i.CheckBuild, Type: i.ReleaseType, Branch: i.Branch, SKU: 48, TargetRelease: i.TargetRelease.String()}
+	p := Profile{Arch: i.FetchArch, Ring: i.Ring, Flight: i.Flight, Build: i.CheckBuild, Type: i.ReleaseType, Branch: i.Branch, SKU: 48, TargetRelease: i.TargetRelease.String(), UpgradeTo: i.UpgradeTo}
 	for _, v := range i.Flags {
 		if v == "thisonly" {
 			p.ThisOnly = true

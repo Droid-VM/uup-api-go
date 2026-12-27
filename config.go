@@ -56,6 +56,8 @@ type SyncTarget struct {
 	Flight       string `json:"flight,omitempty"`
 	SKU          *int   `json:"sku,omitempty"`
 	ThisOnly     bool   `json:"this_only,omitempty"`
+	// UpgradeTo asks for the feature update to this Windows 11 version, e.g. 25H2.
+	UpgradeTo string `json:"upgrade_to,omitempty"`
 }
 
 func DefaultConfig() ServeConfig {

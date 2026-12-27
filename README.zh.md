@@ -110,7 +110,8 @@ go test ./...
   会提前重新获取。
 - `sync_interval_seconds`：设为 `0` 关闭后台同步，或设为 `60` 至 `604800` 秒。
   当未配置 `sync_targets` 时，将自动使用内置的 Windows 11 / 10 / Server 默认
-  扫描列表。
+  扫描列表。扫描目标设置 `"upgrade_to": "25H2"` 并使用较旧的 `client_build` 时，
+  会查到功能更新，其中还包含预装应用。
 - `proxy_route_root`：当受信任的反向代理在转发前剥离了 `api_prefix` 时，设为
   `"/"` 或 `"//"`。
 

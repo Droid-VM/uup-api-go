@@ -140,6 +140,7 @@ type Info struct {
 	ReleaseType   string      `json:"releasetype,omitempty"`
 	Flags         []string    `json:"flags,omitempty"`
 	TargetRelease json.Number `json:"targetRelease,omitempty"`
+	UpgradeTo     string      `json:"upgradeTo,omitempty"`
 	SHA256Ready   bool        `json:"sha256ready,omitempty"`
 }
 type Update struct {
