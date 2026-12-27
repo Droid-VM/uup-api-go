@@ -191,12 +191,6 @@ func (s *Server) runBackgroundSyncPass(ctx context.Context, profiles []Profile) 
 }
 
 func (s *Server) syncProfileBackground(ctx context.Context, p Profile) (added, seen int, err error) {
-	select {
-	case s.online <- struct{}{}:
-		defer func() { <-s.online }()
-	case <-ctx.Done():
-		return 0, 0, ctx.Err()
-	}
 	timeout := time.Duration(s.cfg.RequestTimeout) * time.Second
 	if timeout < 240*time.Second {
 		timeout = 240 * time.Second
@@ -204,6 +198,9 @@ func (s *Server) syncProfileBackground(ctx context.Context, p Profile) (added, s
 	scanCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+// The single sync goroutine scans one profile at a time. It takes no s.online
+// slot: a pass can last over an hour on a slow route, and download links asked
+// for meanwhile would all be refused.
 	found, err := s.wu.Scan(scanCtx, p)
 	if err != nil {
 		s.recordPause(err)

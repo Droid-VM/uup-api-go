@@ -59,7 +59,7 @@ type SyncTarget struct {
 }
 
 func DefaultConfig() ServeConfig {
-	return ServeConfig{Listen: "127.0.0.1:8080", Data: "data", APIPrefix: "/", TrustedProxies: []string{}, CacheMiB: 128, MetadataTTL: 60, LinkTTL: 60, MaxConnections: 256, MaxRequests: 64, MaxWorkers: 6, MaxUpstream: 3, RequestRate: 200, IPRate: 12, IPBurst: 24, UpstreamRate: 2, RequestTimeout: 90}
+	return ServeConfig{Listen: "127.0.0.1:8080", Data: "data", APIPrefix: "/", TrustedProxies: []string{}, CacheMiB: 128, MetadataTTL: 60, LinkTTL: 1800, MaxConnections: 256, MaxRequests: 64, MaxWorkers: 6, MaxUpstream: 3, RequestRate: 200, IPRate: 12, IPBurst: 24, UpstreamRate: 2, RequestTimeout: 90}
 }
 func ReadConfig(path string) (ServeConfig, error) {
 	cfg := DefaultConfig()

@@ -24,6 +24,7 @@ type flight struct {
 	done    chan struct{}
 	cancel  context.CancelFunc
 	waiters int
+	keep    bool // finish and cache the load even after every waiter has left
 	v       value
 	err     error
 }
@@ -59,6 +60,16 @@ func fill(ctx context.Context, load func(context.Context) (value, error)) (v val
 	return load(ctx)
 }
 func (m *memo) get(ctx context.Context, key string, slots chan struct{}, load func(context.Context) (value, error)) (any, error) {
+	return m.load(ctx, key, slots, false, load)
+}
+
+// getKeep is get for loads that are slow and expensive upstream. A caller that
+// gives up does not cancel the load, so its retry joins it or finds the result
+// instead of starting over. The memo timeout and slots still bound the work.
+func (m *memo) getKeep(ctx context.Context, key string, slots chan struct{}, load func(context.Context) (value, error)) (any, error) {
+	return m.load(ctx, key, slots, true, load)
+}
+func (m *memo) load(ctx context.Context, key string, slots chan struct{}, keep bool, load func(context.Context) (value, error)) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -84,7 +95,7 @@ func (m *memo) get(ctx context.Context, key string, slots chan struct{}, load fu
 			}
 		}
 		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.timeout)
-		f = &flight{done: make(chan struct{}), cancel: cancel}
+		f = &flight{done: make(chan struct{}), cancel: cancel, keep: keep}
 		m.pending[key] = f
 		go func() {
 			defer cancel()
@@ -120,7 +131,7 @@ func (m *memo) get(ctx context.Context, key string, slots chan struct{}, load fu
 	case <-ctx.Done():
 		m.mu.Lock()
 		f.waiters--
-		if f.waiters == 0 && m.pending[key] == f {
+		if f.waiters == 0 && !f.keep && m.pending[key] == f {
 			delete(m.pending, key)
 			f.cancel()
 		}

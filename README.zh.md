@@ -97,7 +97,7 @@ go test ./...
   "admin_token_file": "/etc/uup-api/admin.token",
   "cache_mib": 128,
   "metadata_ttl_seconds": 60,
-  "link_ttl_seconds": 60,
+  "link_ttl_seconds": 1800,
   "sync_interval_seconds": 21600
 }
 ```
@@ -106,6 +106,8 @@ go test ./...
 
 - `admin_token_file`：权限为 `0600` 或 `0400` 的普通文件，内容需包含至少 32 个
   非空白可打印 ASCII 字符，用于鉴权 `POST /v1/admin/sync`。
+- `link_ttl_seconds`：下载链接的最长缓存时间。最早到期的链接剩余有效期过半时，
+  会提前重新获取。
 - `sync_interval_seconds`：设为 `0` 关闭后台同步，或设为 `60` 至 `604800` 秒。
   当未配置 `sync_targets` 时，将自动使用内置的 Windows 11 / 10 / Server 默认
   扫描列表。

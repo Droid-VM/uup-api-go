@@ -130,8 +130,29 @@ func (s *Server) cachedPacks(ctx context.Context, id, ver string) (Packs, error)
 	}
 	return v.(Packs), nil
 }
+
+// linksUntil says how long a revision's links may be handed out: up to ttl, but
+// only while the earliest expiring link has at least half of its remaining life
+// left, so that clients get time to use it. Microsoft issues some links without
+// an expiry (Expire 0); those do not limit the rest. A link that has already
+// expired is refused by resolve, so ask again soon instead of keeping it.
+func linksUntil(m map[string]location, now time.Time, ttl time.Duration) time.Time {
+	for _, l := range m {
+		if l.Expire == 0 {
+			continue
+		}
+		left := time.Unix(l.Expire, 0).Sub(now)
+		if left <= 0 {
+			left = time.Minute
+		}
+		ttl = min(ttl, left/2)
+	}
+	return now.Add(ttl)
+}
+
+// Every miss fetches the links of the whole revision, however few are wanted.
 func (s *Server) cachedLocations(ctx context.Context, ip netip.Addr, id string, info Info, scope, ver string) (links, error) {
-	v, e := s.cache.get(ctx, "links:"+scope+":"+id+":"+ver, s.online, func(ctx context.Context) (value, error) {
+	v, e := s.cache.getKeep(ctx, "links:"+scope+":"+id+":"+ver, s.online, func(ctx context.Context) (value, error) {
 		if err := s.upstreamAdmission(ip); err != nil {
 			return value{}, err
 		}
@@ -140,14 +161,10 @@ func (s *Server) cachedLocations(ctx context.Context, ip netip.Addr, id string, 
 			s.recordPause(e)
 			return value{}, e
 		}
-		exp := deadline(s.cfg.LinkTTL)
+		exp := linksUntil(m, time.Now(), time.Duration(s.cfg.LinkTTL)*time.Second)
 		n := int64(128)
 		for k, l := range m {
 			n += int64(len(k) + len(l.URL) + len(l.UUID) + 144)
-			safe := time.Unix(l.Expire, 0).Add(-30 * time.Second)
-			if safe.Before(exp) {
-				exp = safe
-			}
 		}
 		return value{data: links{m, exp}, size: n, until: exp}, nil
 	})

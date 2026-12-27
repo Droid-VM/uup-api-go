@@ -102,7 +102,7 @@ Example `config.json`:
   "admin_token_file": "/etc/uup-api/admin.token",
   "cache_mib": 128,
   "metadata_ttl_seconds": 60,
-  "link_ttl_seconds": 60,
+  "link_ttl_seconds": 1800,
   "sync_interval_seconds": 21600
 }
 ```
@@ -111,6 +111,8 @@ Key configuration notes:
 
 - `admin_token_file`: Private regular file (`0600` or `0400`) containing at
   least 32 printable non-space characters. Required to authorize `POST /v1/admin/sync`.
+- `link_ttl_seconds`: Upper limit for reusing download links. Links are dropped
+  earlier, once half of the shortest remaining link lifetime has passed.
 - `sync_interval_seconds`: Set to `0` to disable background sync, or between
   `60` and `604800` seconds. When `sync_targets` is omitted, a curated default
   matrix of Windows 11, Windows 10, and Windows Server profiles is scanned.
